@@ -1,0 +1,6 @@
+<resources>
+    <string name="summary">%1$s  ·  Trees %2$d  ·  Apples %3$d %4$s</string>
+    <string name="access_off">Game link is off</string>
+    <string name="access_read">karakuri can read this game</string>
+    <string name="access_write">karakuri can read and edit</string>
+</resources>

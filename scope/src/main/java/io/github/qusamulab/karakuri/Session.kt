@@ -17,16 +17,15 @@ internal class Session(val bank: ValueBank) {
     fun edit(ids: Collection<String>, value: String? = null, freeze: Boolean? = null, reset: Boolean = false): Boolean {
         bank.checkThread()
         require(ids.isNotEmpty()) { "Select values to edit." }
-        val number = value?.let { decimal(it) }
         val before = ids.associateWith { bank[it].state }
         val updated = before.mapValues { (id, current) ->
             val field = bank[id]
             if (reset) State(field.start)
-            else State(number?.let { field.checked(it) } ?: current.number, freeze ?: current.frozen)
+            else State(value?.let(field::parse) ?: current.raw, freeze ?: current.frozen)
         }
         val title = when {
             reset -> "Reset"
-            number != null -> "Edit"
+            value != null -> "Edit"
             freeze == true -> "Freeze"
             else -> "Unfreeze"
         }
@@ -46,7 +45,7 @@ internal class Session(val bank: ValueBank) {
         bank.checkThread()
         require(updates.keys.all { it in snapshot }) { "The script returned an unknown ID." }
         val updated = updates.mapValues { (id, entry) ->
-            State(bank[id].checked(decimal(entry.first)), entry.second)
+            State(bank[id].parse(entry.first), entry.second)
         }
         return diff(title, snapshot, updated)
     }

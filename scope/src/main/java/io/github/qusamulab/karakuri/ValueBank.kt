@@ -4,7 +4,9 @@ import java.math.BigDecimal
 import kotlin.properties.ReadWriteProperty
 import kotlin.reflect.KProperty
 
-enum class Kind { INT, LONG, FLOAT, DOUBLE }
+enum class Kind { INT, LONG, FLOAT, DOUBLE, BOOLEAN, STRING;
+    val numeric get() = this != BOOLEAN && this != STRING
+}
 
 private val numericPattern = Regex("[+-]?(?:[0-9]+(?:[.][0-9]*)?|[.][0-9]+)(?:[eE][+-]?[0-9]{1,3})?")
 
@@ -17,7 +19,7 @@ internal fun decimal(text: String): BigDecimal {
 }
 
 internal fun Number.asDecimal() = BigDecimal(toString())
-internal fun Number.display(): String = toString().removeSuffix(".0")
+internal fun Any.display(): String = if (this is Number) toString().removeSuffix(".0") else toString()
 
 /** Owns only explicitly declared game values. All access belongs to the creating thread. */
 class ValueBank {
@@ -70,24 +72,36 @@ class ValueBank {
         }
     }
 
-    private fun <T : Number> register(id: String, label: String, kind: Kind, start: T, min: T, max: T): ReadWriteProperty<Any?, T> {
+    private fun <T : Any> register(id: String, label: String, kind: Kind, start: T, min: Number, max: Number): ReadWriteProperty<Any?, T> {
         checkThread()
         require(id.isNotBlank() && id !in entries && label.isNotBlank()) { "id must be unique and labels nonempty" }
         val field = Field(id, label, kind, start, min, max)
-        field.checked(start.asDecimal())
+        field.parse(start.toString())
         entries[id] = field
         return object : ReadWriteProperty<Any?, T> {
             @Suppress("UNCHECKED_CAST")
             override fun getValue(thisRef: Any?, property: KProperty<*>): T {
                 checkThread()
-                return field.state.number as T
+                return field.state.raw as T
             }
             override fun setValue(thisRef: Any?, property: KProperty<*>, value: T) {
                 checkThread()
-                if (field.state.frozen || value == field.state.number) return
-                put(field, State(field.checked(value.asDecimal())))
+                if (field.state.frozen || value == field.state.raw) return
+                put(field, State(field.parse(value.toString())))
             }
         }
+    }
+
+    fun boolean(id: String, label: String, start: Boolean) =
+        register(id, label, Kind.BOOLEAN, start, 0, 1)
+    fun string(id: String, label: String, start: String, maxLength: Int = 256) =
+        register(id, label, Kind.STRING, start, 0, maxLength.also { require(it in 1..4096) })
+
+    /** Assign a category for grouping and filtering. */
+    fun category(name: String, vararg ids: String) {
+        checkThread()
+        require(name.isNotBlank())
+        ids.map(entries::getValue).forEach { it.category = name }
     }
 
     fun int(id: String, label: String, start: Int, min: Int = Int.MIN_VALUE, max: Int = Int.MAX_VALUE) =
@@ -100,13 +114,22 @@ class ValueBank {
         register(id, label, Kind.DOUBLE, start, min, max)
 }
 
-internal data class State(val number: Number, val frozen: Boolean = false)
+internal data class State(val raw: Any, val frozen: Boolean = false)
 
 internal class Field(
-    val id: String, val label: String, val kind: Kind, val start: Number, val min: Number, val max: Number
+    val id: String, val label: String, val kind: Kind, val start: Any, val min: Number, val max: Number
 ) {
     var state = State(start)
-    val value: BigDecimal get() = state.number.asDecimal()
+    var category = "General"
+    val numericValue get() = (state.raw as? Number)?.asDecimal()
+    fun parse(text: String): Any = when (kind) {
+        Kind.BOOLEAN -> text.lowercase().toBooleanStrictOrNull()
+            ?: throw IllegalArgumentException("Enter true or false for $label.")
+        Kind.STRING -> text.also {
+            require(it.length <= max.toInt()) { "$label allows ${max.toInt()} characters." }
+        }
+        else -> checked(decimal(text))
+    }
     private val lower = min.asDecimal()
     private val upper = max.asDecimal()
 
@@ -120,6 +143,7 @@ internal class Field(
                 Kind.LONG -> raw.longValueExact()
                 Kind.FLOAT -> raw.toFloat()
                 Kind.DOUBLE -> raw.toDouble()
+                else -> error("Expected numeric field")
             }
         } catch (_: ArithmeticException) {
             throw IllegalArgumentException("Enter a whole number for $label.")

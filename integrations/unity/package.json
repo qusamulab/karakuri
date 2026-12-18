@@ -1,0 +1,7 @@
+{
+  "name": "io.github.qusamulab.karakuri",
+  "version": "2.0.0",
+  "displayName": "karakuri",
+  "description": "Opt-in Android game link for Unity development builds.",
+  "unity": "2021.3"
+}

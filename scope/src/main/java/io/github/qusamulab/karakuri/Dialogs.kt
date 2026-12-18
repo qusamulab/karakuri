@@ -103,7 +103,7 @@ internal fun Context.guide(sample: String) = sheet("Using karakuri") { d ->
     put(context.chip("Close", MINT, BG) { d.dismiss() }, MATCH, 46, top=20)
 }
 
-internal fun State.caption() = number.display() + if (frozen) " [frozen]" else ""
+internal fun State.caption() = raw.display() + if (frozen) " [frozen]" else ""
 internal fun Change.detail(bank: ValueBank): String = new.entries.joinToString("\n") { (id, state) ->
     "${bank[id].label}   ${old.getValue(id).caption()}  →  ${state.caption()}"
 }
@@ -114,12 +114,13 @@ internal fun Context.editDialog(session: Session, ids: List<String>, done: () ->
     sheet(one?.label ?: "Edit ${ids.size} values") { d ->
         if (one != null) {
             note("${one.id}  ·  ${one.kind}", MINT, 14, mono=true)
-            note("Range   ${one.min.display()} to ${one.max.display()}", SUB, 13)
+            if (one.kind.numeric) note("Range   ${one.min.display()} to ${one.max.display()}", SUB, 13)
         } else {
             note(ids.joinToString(", ") { session.bank[it].label }, INK)
             note("Leave the value blank to change only the freeze setting.")
         }
-        val input = put(context.input(one?.state?.number?.display() ?: "", "New value"), MATCH, 52, top=16)
+        val input = put(context.input(one?.state?.raw?.display() ?: "", "New value", one?.kind?.numeric != false), MATCH, 52, top=16)
+        if (one?.kind == Kind.STRING) { input.filters = arrayOf(InputFilter.LengthFilter(one.max.toInt())); input.setText(one.state.raw.toString()) }
         var freeze: Boolean? = one?.state?.frozen
         val toggle = put(context.line(), MATCH, 48, top=8)
         val buttons = mutableListOf<android.widget.TextView>()
@@ -142,9 +143,9 @@ internal fun Context.editDialog(session: Session, ids: List<String>, done: () ->
         fun applyEdit(reset: Boolean) {
             try {
                 require(flags.all { (key,state) -> session.bank[key].state == state }) { "The value changed while editing. Reopen the editor." }
-                val raw = input.text.toString().trim()
-                require(reset || raw.isNotEmpty() || (one == null && freeze != null)) { "Enter a value or change the freeze setting." }
-                session.edit(ids, if (reset) null else raw.ifEmpty { null }, freeze, reset)
+                val raw = input.text.toString()
+                require(reset || one?.kind == Kind.STRING || raw.isNotEmpty() || (one == null && freeze != null)) { "Enter a value or change the freeze setting." }
+                session.edit(ids, if (reset) null else if (one?.kind == Kind.STRING) raw else raw.ifEmpty { null }, freeze, reset)
                 d.dismiss()
                 done()
             } catch (e: IllegalArgumentException) {

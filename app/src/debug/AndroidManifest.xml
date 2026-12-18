@@ -1,0 +1,4 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <permission android:name="io.github.qusamulab.karakuri.permission.GAME_LINK" android:protectionLevel="signature"/>
+    <uses-permission android:name="io.github.qusamulab.karakuri.permission.GAME_LINK"/>
+</manifest>

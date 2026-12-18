@@ -1,0 +1,19 @@
+apply plugin: 'com.android.application'
+
+android {
+    namespace 'io.github.qusamulab.karakuri.playground'
+    compileSdk 37
+    defaultConfig {
+        applicationId 'io.github.qusamulab.karakuri.playground'
+        minSdk 26
+        targetSdk 37
+        versionCode 3
+        versionName '2.0.0'
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies { implementation project(':scope') }

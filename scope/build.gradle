@@ -2,8 +2,10 @@ apply plugin: 'com.android.library'
 
 android {
     namespace 'io.github.qusamulab.karakuri'
-    compileSdk 36
+    compileSdk 37
     defaultConfig { minSdk 26 }
+    buildTypes { debug { enableUnitTestCoverage true } }
+    testCoverage { jacocoVersion '0.8.14' }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
@@ -13,4 +15,5 @@ android {
 dependencies {
     testImplementation 'junit:junit:4.13.2'
     implementation 'androidx.javascriptengine:javascriptengine:1.1.1'
+    implementation 'com.google.re2j:re2j:1.8'
 }

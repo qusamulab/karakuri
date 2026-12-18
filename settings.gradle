@@ -12,4 +12,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = 'karakuri'
-include ':app', ':scope'
+include ':app', ':scope', ':studio', ':playground'

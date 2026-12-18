@@ -14,56 +14,44 @@ import android.view.WindowInsets
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
-import io.github.qusamulab.karakuri.ValueBank
-import io.github.qusamulab.karakuri.Karakuri
-import io.github.qusamulab.karakuri.ScriptFiles
+import io.github.qusamulab.karakuri.*
+import io.github.qusamulab.karakuri.studio.*
+import androidx.activity.ComponentActivity
+import androidx.activity.viewModels
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import kotlin.math.*
 
-class MainActivity : Activity() {
-    private val scripts = ScriptFiles(this)
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) {
-        if (!scripts.onActivityResult(requestCode,resultCode,data))
-            super.onActivityResult(requestCode,resultCode,data)
+class MainActivity : ComponentActivity() {
+    private val model: StudioModel by viewModels {
+        viewModelFactory {
+            initializer { StudioModel(application, Stats(), listOf(CombatReport())) }
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val stats = Stats()
-        val screen = Arena(this,stats)
-        val panel = Karakuri.wrap(
-            this,screen,stats.bank,
-            initialQuery="120",
-            files=scripts,
-            tip="Search for 120, tap Mine +10, then switch Exact to Increased and tap Refine. Tap Gold to edit it.",
-            example="""
-// Add gold and freeze player HP.
-const gold = game.get("gold");
-game.add("gold", 500);
-game.set("hp", 100);
-game.freeze("hp");
-
-console.log("Gold", gold, "→",
-  game.get("gold"));
-console.log("HP", game.get("hp"));
-""".trim()
-        )
-        val root = FrameLayout(this)
-        root.setBackgroundColor(0xff101521.toInt())
-        root.addView(panel)
-        if (Build.VERSION.SDK_INT >= 30) {
-            window.setDecorFitsSystemWindows(false)
-            root.setOnApplyWindowInsetsListener { view, insets ->
-                val safe = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.ime() or WindowInsets.Type.displayCutout())
-                view.setPadding(safe.left,safe.top,safe.right,safe.bottom)
-                insets
-            }
-        }
-        setContentView(root)
+        if (Build.VERSION.SDK_INT >= 30) window.setDecorFitsSystemWindows(false)
+        installStudio(model, Arena(this, model.game as Stats, model))
     }
 }
 
-internal class Stats {
-    val bank = ValueBank()
+private class CombatReport : StudioPlugin {
+    override val title = "Combat report"
+    override fun action(api: DebugSession) = api.readings().filter { it.category=="Combat" }
+        .joinToString("  ·  ") { "${it.name} ${it.value}" }
+    override fun onEvent(name: String, fields: List<Reading>): String? =
+        if (name == "action:Attack" && fields.any { it.id == "enemyHp" && it.value=="0" }) "Enemy defeated" else null
+}
+
+internal class Stats : GameHost {
+    override val bank = ValueBank()
+    override val commands = listOf("Mine","Attack","Heal","Loot")
+    var gameTime = 0L
+    override fun tick(frame: Long) {
+        gameTime = frame*1000/60
+        if (autoMine && frame%60L == 0L) gold=(gold+mining).coerceAtMost(99999999)
+    }
     var gold by bank.int("gold","Gold",120,0,99999999)
     var hp by bank.int("hp","Player HP",85,0,100)
     var potions by bank.int("potion","Potions",3,0,9999)
@@ -77,14 +65,27 @@ internal class Stats {
     var score by bank.long("score","Total score",0L,0,999999999999L)
     var stage by bank.int("stage","Stage",1,1,9999)
 
+    var autoMine by bank.boolean("autoMine","Auto mine",false)
+    var player by bank.string("player","Player name","Ari",32)
+    var seed by bank.long("seed","Loot seed",42L,0,2147483647)
+    init {
+        bank.category("Player","player","gold","hp","potion","score")
+        bank.category("Combat","enemyHp","power","damage","heal","bounty","mult")
+        bank.category("World","ore","seed","stage","autoMine")
+    }
     val mining get() = (10*ore).roundToInt()
-    fun action(i: Int): String {
+    override fun dispatch(index: Int): String {
         val beforeGold=gold
         val beforeHp=hp
         val beforeEnemy=enemy
         var note=""
         bank.update {
-            when (i) {
+            when (index) {
+                3 -> {
+                    seed = (1664525L * seed + 1013904223L) % 2147483648L
+                    gold = (gold + (seed % 50).toInt() + 1).coerceAtMost(99999999)
+                    note = "$player  +${gold-beforeGold} G"
+                }
                 0 -> {
                     gold=(gold+mining).coerceAtMost(99999999)
                     note=if(gold==beforeGold) "Gold is frozen or full" else "+${gold-beforeGold} G"
@@ -136,7 +137,7 @@ internal class Stats {
     }
 }
 
-private class Arena(a: Activity, private val stats: Stats) : LinearLayout(a) {
+private class Arena(a: Activity, private val stats: Stats, private val model: StudioModel) : LinearLayout(a) {
     private val scene=BattleScene(a,stats)
     private val density=resources.displayMetrics.density
     private fun dp(v:Int)=(density*v).roundToInt()
@@ -163,13 +164,23 @@ private class Arena(a: Activity, private val stats: Stats) : LinearLayout(a) {
                     setStroke(dp(1),Color.argb(60,Color.red(color),Color.green(color),Color.blue(color)))
                 }
                 background=RippleDrawable(ColorStateList.valueOf(0x38ffffff),bg,null)
-                setOnClickListener { scene.feedback(stats.action(i),i) }
+                setOnClickListener { model.command(i) }
             }
             keys+=key
             actions.addView(key,LayoutParams(0,-1,1f).apply { if (i>0) leftMargin=dp(8) })
         }
-        stats.bank.observe { redraw() }
+    }
+    private var unsubscribe: (() -> Unit)? = null
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        model.feedback = scene::feedback
+        unsubscribe=stats.bank.observe { redraw() }
         redraw()
+    }
+    override fun onDetachedFromWindow() {
+        unsubscribe?.invoke()
+        model.feedback=null
+        super.onDetachedFromWindow()
     }
     private fun redraw() {
         keys[0].text=context.getString(R.string.mine_action, stats.mining)
@@ -196,7 +207,7 @@ private class BattleScene(a: Activity, private val stats:Stats) : View(a) {
     private var message=""
     private var action=0
     fun feedback(text:String,n:Int) {
-        actionAt=SystemClock.uptimeMillis(); message=text; action=n
+        actionAt=stats.gameTime; message=text; action=n
         invalidate()
     }
     override fun onDraw(canvas: Canvas) = with(canvas) {
@@ -212,7 +223,7 @@ private class BattleScene(a: Activity, private val stats:Stats) : View(a) {
         drawRect(0f,ground,w,h,paint)
         bounds.set(x,top,x+288*scale,top+174*scale)
         drawBitmap(valley,null,bounds,pixels)
-        val elapsed=SystemClock.uptimeMillis()-actionAt
+        val elapsed=stats.gameTime-actionAt
         val strike=if (elapsed in 0..340) sin(elapsed/340.0*Math.PI).toFloat() else 0f
         fun sprite(bitmap:Bitmap,cx:Float,base:Float,m:Float) {
             val dx=bitmap.width*m/2
@@ -263,7 +274,7 @@ private class BattleScene(a: Activity, private val stats:Stats) : View(a) {
             drawRoundRect(w/2-dx,y-16*dp,w/2+dx,y+16*dp,8*dp,8*dp,paint)
             paint.color=Color.WHITE
             drawText(message,w/2,y+5*dp,paint)
-            if(elapsed<350) postInvalidateOnAnimation() else postInvalidateDelayed(1410-elapsed)
+            postInvalidateOnAnimation()
         } else if(top>90*dp) {
             paint.color=0xffd4ddff.toInt()
             paint.textSize=18*dp

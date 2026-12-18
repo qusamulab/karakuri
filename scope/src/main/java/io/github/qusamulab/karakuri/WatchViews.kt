@@ -73,8 +73,8 @@ private class TraceView(context: Context) : View(context) {
     }
 }
 
-private fun Context.showTrace(field: Field, readings: List<Number>) = sheet(field.label) { dialog ->
-    val trend = Trend(readings)
+private fun Context.showTrace(field: Field, readings: List<Any>) = sheet(field.label) { dialog ->
+    val trend = Trend(readings.filterIsInstance<Number>())
     note("Recent readings   ${readings.size} / ${WatchLog.LIMIT}", SUB)
     put(TraceView(this@showTrace).apply { bind(trend) }, MATCH, 120, top=14)
     note("Low  ${trend.low}      High  ${trend.high}", INK, 14, 12, true)
@@ -123,7 +123,7 @@ internal class FieldRow(
         star.contentDescription = f.label + if (multi) ", select" else if (watched) ", unwatch" else ", watch"
         star.invalidate()
         title.text = f.label
-        val showTrace = watchTab && !multi
+        val showTrace = watchTab && !multi && f.kind.numeric
         trace.visibility = if (showTrace) VISIBLE else GONE
         val trend = if (showTrace) session.watch.trend(f.id) else null
         if (trend != null) {
@@ -131,10 +131,10 @@ internal class FieldRow(
             trace.contentDescription = "View ${f.label} history"
         }
         idLabel.text = if (showTrace) f.id else context.getString(R.string.karakuri_field, f.kind.name, f.id)
-        value.text = f.state.number.display()
+        value.text = f.state.raw.display()
         value.setTextColor(if (f.state.frozen) COOL else INK)
         val difference = if (trend != null) trend.lastDelta
-            else session.search.latest?.values?.get(f.id)?.let { f.value - it }
+            else (session.search.latest?.values?.get(f.id) as? Number)?.let { f.numericValue?.minus(it.asDecimal()) }
         bindDelta(difference)
         snow.visibility = if (multi) GONE else VISIBLE
         val frozen = f.state.frozen

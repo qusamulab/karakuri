@@ -158,7 +158,7 @@ game.history(id)    // Readings
 console.log(value)  // Print""", MINT, 13, 14, true)
             note("Tap a variable to insert its ID at the cursor. Use BigInt for LONG values outside the safe integer range.")
             session.bank.fields.forEach { f ->
-                put(context.label("${f.id}   ·   ${f.label}   ${f.state.number.display()}",14).apply {
+                put(context.label("${f.id}   ·   ${f.label}   ${f.state.raw.display()}",14).apply {
                     pad(10)
                     pressable(CARD) {
                         val a = editor.selectionStart.coerceAtLeast(0)

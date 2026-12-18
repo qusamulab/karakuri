@@ -1,0 +1,10 @@
+{
+    "FileVersion": 3,
+    "Version": 3,
+    "VersionName": "2.0.0",
+    "FriendlyName": "karakuri",
+    "Category": "Debugging",
+    "Description": "Opt-in Android debug fields for Blueprints.",
+    "CreatedBy": "qusamulab",
+    "Modules": [{ "Name": "Karakuri", "Type": "Runtime", "LoadingPhase": "Default" }]
+}

@@ -10,7 +10,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.Executor
 
-internal data class ScriptResult(val log: String, val change: Change, val input: Map<String,State>)
+internal data class ScriptResult(val log: String, val change: Change, val input: Map<String,State>, val widgets: List<Widget>)
 
 /**
  * Each run gets a fresh AndroidX JS isolate and a copy of the registered values.
@@ -44,7 +44,7 @@ internal class Scripts(context: Context, private val session: Session) {
         reply?.invoke(result)
     }
 
-    fun run(source: String, reply: (Result<ScriptResult>) -> Unit) {
+    fun run(source: String, event: String = "manual", reply: (Result<ScriptResult>) -> Unit) {
         check(!running)
         val serial = ++generation
         val input = session.snapshot()
@@ -59,7 +59,7 @@ internal class Scripts(context: Context, private val session: Session) {
         try {
             require(source.isNotBlank() && source.length <= 24000) { "Enter a script with up to 24,000 characters." }
             require(JavaScriptSandbox.isSupported()) { "Update Android System WebView to version 104 or later." }
-            val program = program(source, input)
+            val program = program(source, input, event)
             require(program.toByteArray().size < 300000) { "The script or data set is too large." }
             val connection = JavaScriptSandbox.createConnectedInstanceAsync(app)
             timeout(10000, "The JavaScript engine took too long to start.")
@@ -96,7 +96,13 @@ internal class Scripts(context: Context, private val session: Session) {
                                 changes[id] = e.getString(1) to e.getBoolean(2)
                             }
                             val change = session.preview(input, changes)
-                            finish(Result.success(ScriptResult(data.getString("log").take(4096), change, input)))
+                            val widgets = data.optJSONArray("widgets") ?: JSONArray()
+                            require(widgets.length() <= 24) { "Too many UI elements" }
+                            val parsed = List(widgets.length()) { i ->
+                                val row = widgets.getJSONArray(i)
+                                Widget(row.getString(0), row.getString(1).take(128), row.getString(2).take(4096), row.getString(3))
+                            }
+                            finish(Result.success(ScriptResult(data.getString("log").take(4096), change, input, parsed)))
                         } catch (e: Exception) { fail(e) }
                     }, main)
                 } catch (e: Exception) { fail(e) }
@@ -108,18 +114,18 @@ internal class Scripts(context: Context, private val session: Session) {
         app.assets.open("karakuri/runtime.js").bufferedReader().use { it.readText() }
     }
 
-    private fun program(source: String, input: Map<String, State>): String {
+    private fun program(source: String, input: Map<String, State>, event: String): String {
         val rows = JSONArray()
         for ((id, state) in input) {
             val f = session.bank[id]
             val trace = JSONArray()
             for (sample in session.watch.samples(id)) trace.put(sample.toString())
-            rows.put(JSONArray().put(id).put(state.number.toString()).put(state.frozen)
+            rows.put(JSONArray().put(id).put(state.raw.toString()).put(state.frozen)
                 .put(f.kind.name).put(f.label).put(f.min.toString()).put(f.max.toString()).put(trace))
         }
-        return """$runtime($rows, function(game, console) {
-"use strict";
+        return """function karakuriUser(game, console, ui) { "use strict";
 $source
-})"""
+}
+$runtime($rows, karakuriUser, ${JSONObject.quote(event)})"""
     }
 }

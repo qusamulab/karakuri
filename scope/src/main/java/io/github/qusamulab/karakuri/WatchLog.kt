@@ -7,20 +7,20 @@ import java.math.MathContext
  * Preserve the original numeric types, including LONG values beyond Double precision.
  */
 internal class WatchLog(private val bank: ValueBank) {
-    private val traces = linkedMapOf<String, ArrayDeque<Number>>()
+    private val traces = linkedMapOf<String, ArrayDeque<Any>>()
     private val cachedTrends = mutableMapOf<String, Trend>()
     val ids: Set<String> get() = traces.keys
 
     fun trend(id: String): Trend {
         val trace = traces.getValue(id)
-        return cachedTrends.getOrPut(id) { Trend(trace) }
+        return cachedTrends.getOrPut(id) { Trend(trace.filterIsInstance<Number>()) }
     }
 
     fun add(id: String): Boolean {
         bank.checkThread()
         if (id in traces) return false
-        val initial = bank[id].state.number
-        traces[id] = ArrayDeque<Number>().apply { addLast(initial) }
+        val initial = bank[id].state.raw
+        traces[id] = ArrayDeque<Any>().apply { addLast(initial) }
         return true
     }
 
@@ -36,7 +36,7 @@ internal class WatchLog(private val bank: ValueBank) {
         bank.checkThread()
         for (id in changed) {
             val trace = traces[id] ?: continue
-            val current = bank[id].state.number
+            val current = bank[id].state.raw
             if (current == trace.last()) continue
             if (trace.size >= LIMIT) trace.removeFirst()
             trace.addLast(current)
@@ -44,7 +44,7 @@ internal class WatchLog(private val bank: ValueBank) {
         }
     }
 
-    fun samples(id: String): List<Number> = traces[id]?.toList().orEmpty()
+    fun samples(id: String): List<Any> = traces[id]?.toList().orEmpty()
 
     companion object { const val LIMIT = 48 }
 }
@@ -87,7 +87,7 @@ internal class Preset(val entries: Map<String, PresetValue>) {
             session.bank.checkThread()
             return Preset(session.watch.ids.associateWith { id ->
                 val field = session.bank[id]
-                PresetValue(field.kind, field.state.number.toString(), field.state.frozen)
+                PresetValue(field.kind, field.state.raw.toString(), field.state.frozen)
             })
         }
     }
