@@ -96,10 +96,10 @@ internal fun Context.guide(sample: String) = sheet("Using karakuri") { d ->
     note("01    Narrow your search", MINT, 15, 18)
     note("Each search filters the current results. If you don't know the starting value, choose Snapshot and tap Search. Play a turn, then filter by Increased or Changed.", INK)
     note("02    Edit, freeze and watch", MINT, 15, 18)
-    note("Tap a row to edit its value, the snowflake to freeze it, or the star to watch it. Use Select for batch edits.", INK)
+    note("Tap a row to edit its value, the snowflake to freeze it, or the star to watch it. Use Select for batch edits. In Watch, tap a chart for recent readings or Presets to save and restore a group of values.", INK)
     note("03    Run JavaScript", MINT, 15, 18)
     note("Scripts work on a copy of the game state. Review the proposed changes and tap Apply to update the game.", INK)
-    note("Your watchlist and scripts stay on this device. Freezes, searches and edit history last for the current session.", SUB, 13, 18)
+    note("Your presets, watchlist and scripts stay on this device. Freezes, searches and edit history last for the current session.", SUB, 13, 18)
     put(context.chip("Close", MINT, BG) { d.dismiss() }, MATCH, 46, top=20)
 }
 

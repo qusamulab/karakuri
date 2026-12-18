@@ -85,7 +85,13 @@ class DemoActivity : Activity() {
 
 Pass a content view that has no parent. Keep system bar and keyboard insets on the surrounding container, as in the bundled demo. The file adapter is optional. Omit it and the Activity result forwarding if scripts only need in-app storage. The adapter uses request code 19428 by default. Pass another code to the constructor if your Activity already uses it.
 
-## 4. Choose the build boundary
+## 4. Identify saved state
+
+Watch subscriptions and presets use stable field IDs. Each preset includes the numeric type, the exact value as text and the freeze flag. The panel validates every entry against the current game before offering a restore. Use a unique `storage` argument on `Karakuri.wrap` when two game modes have different meanings for the same IDs.
+
+A call to `bank.update` records at most one final reading per watched field. Charts keep 48 readings per watched field in memory and stop recording after the inspector detaches. Removing a star clears that trace. A script sees the history captured at the start of its run.
+
+## 5. Choose the build boundary
 
 `Karakuri.wrap` returns the original view when the host is not debuggable. The dependency still ships if added with `implementation`. To exclude it entirely from a production APK, move the integration and registered model into your debug source set, provide the production model separately, and use `debugImplementation`.
 

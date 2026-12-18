@@ -15,17 +15,26 @@ Find and edit live values in your own Android game. The Kotlin inspector runs in
 
 The header chevron minimizes the inspector to a draggable button. In landscape, the game and inspector sit side by side.
 
+## Watch trends and reuse a game state
+
+![Watch charts, a detailed HP trace and a saved preset preview](docs/watch.png)
+
+Star a value in **Search** and open **Watch**. Each chart starts at the current reading and retains up to 48 readings. Tap the line to see the full sequence and its low and high values. The horizontal axis counts changes. Time spent at the same value adds no extra points. The number under a watched value shows the change since its last reading.
+
+To reproduce a scenario, star the fields that matter. Use **Watch → Presets → Save current watchlist** and give the preset a name. After a restart, open that preset, review the differences and tap **Apply preset**. Only the captured values and freeze settings are restored. The current watchlist stays intact. A missing ID, changed type or invalid value cancels the entire restore. Use **History → Undo** to reverse it.
+
 ## Search and edit
 
 | Task | How it works |
 | --- | --- |
+| Search by label or ID | Choose Name and type part of a label or ID. Matching ignores case. Try `hp` to find both health values, then refine by Decreased after combat. |
 | Search a known value | Choose Exact, Above, Below or Range. Range includes both endpoints. Limit the search to INT, LONG, FLOAT or DOUBLE if needed. |
 | Search an unknown value | Select Snapshot and tap Search. Play a turn, then refine by Increased, Decreased, Changed, Unchanged or Delta. Delta is the current value minus the previous value. |
 | Revisit a search | Back restores the previous set of candidates. Clear starts over. Up to 32 search frames are kept. |
 | Edit multiple values | Tap Select, choose rows and tap Edit. Leave the number blank to change only their freeze state. An invalid entry cancels the entire batch. |
 | Undo or redo | History holds up to 100 edits. A conflicting game update prevents an undo or redo from overwriting the changed value. |
 
-The watchlist, script draft and named scripts are stored locally. Search frames, freezes and edit history belong to the current session. Starting a new demo process resets the game state.
+The watchlist, presets, script draft and named scripts are stored locally. Watch readings, search frames, active freezes and edit history belong to the current session. Presets are only applied on request. Starting a new demo process resets the game state.
 
 ## JavaScript
 
@@ -42,6 +51,8 @@ console.log("Gold", before, "→", game.get("gold"));
 | Function | Result |
 | --- | --- |
 | `game.ids()` | All registered IDs |
+| `game.watched()` | IDs currently starred, in registration order |
+| `game.history(id)` | A copy of up to 48 readings, oldest first. An unwatched field returns an empty array. |
 | `game.info(id)` | ID, label, type, value and freeze state. The minimum and maximum are strings. |
 | `game.get(id)` | Current value in this run |
 | `game.set(id, n)`, `game.add(id, n)` | Proposed replacement or increment |
@@ -53,7 +64,7 @@ A run reads a snapshot. Subsequent reads see edits made earlier in the same scri
 
 Each run gets a fresh isolate with a three-second evaluation limit. Scripts are limited to 24,000 UTF-16 code units and the console displays up to 4,096. The app exposes no Android objects to JavaScript. It requests no network, global overlay or broad storage permissions. File access uses the system document picker.
 
-Try [inspecting the game](examples/inspect.js), [healing with a potion](examples/heal.js), [boosting gold and HP](examples/boost.js) or [releasing freezes](examples/unfreeze.js).
+Try [reading the watch charts](examples/watch.js), [inspecting the game](examples/inspect.js), [healing with a potion](examples/heal.js), [boosting gold and HP](examples/boost.js) or [releasing freezes](examples/unfreeze.js).
 
 ## Build
 
@@ -67,6 +78,10 @@ Use JDK 17, Android SDK 36 and the included Gradle wrapper. Open this folder in 
 - Demo APK — `app/build/outputs/apk/debug/app-debug.apk`
 - Library — `scope/build/outputs/aar/scope-release.aar`
 - Android 8.0 (API 26) or newer. JavaScript needs a compatible Android System WebView 104 or newer.
+
+## Run the JavaScript tests
+
+With Node.js 20 or newer, run `node --test tests/*.test.mjs` to test the same runtime file that ships in the Android library. No npm installation is required. The tests use fixed data and the bundled examples. The Android app runs scripts in the device sandbox.
 
 ## Integrate with your game
 

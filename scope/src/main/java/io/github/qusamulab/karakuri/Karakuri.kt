@@ -2,9 +2,7 @@ package io.github.qusamulab.karakuri
 
 import android.app.Activity
 import android.content.pm.ApplicationInfo
-import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
-import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -41,7 +39,7 @@ private class Inspector(
     private val a: Activity,
     private val game: View,
     private val session: Session,
-    private val initial: String,
+    initial: String,
     example: String,
     private val tip: String,
     storage: String,
@@ -56,6 +54,7 @@ private class Inspector(
     private val pane = a.line(true)
     private val bubble = a.icon("logo","Open karakuri",BG,29)
     private val scripts = ScriptPanel(a,session,prefs,example,files)
+    private val presets = PresetDialogs(a, prefs, session)
     private val adapter = Rows()
     private val list = ListView(a).apply {
         divider = ColorDrawable(EDGE)
@@ -64,13 +63,14 @@ private class Inspector(
         clipToPadding = false
         isVerticalScrollBarEnabled = true
     }
-    private var tab = 0
+    private enum class Tab(val title: String, val icon: String) {
+        SEARCH("Search", "search"), WATCH("Watch", "star"),
+        HISTORY("History", "history"), SCRIPTS("Scripts", "js")
+    }
+    private var tab = Tab.SEARCH
     private var selected = linkedSetOf<String>()
     private var multi = false
-    private var mode = Mode.EXACT
-    private var kind: Kind? = null
-    private var query = initial
-    private var upper = ""
+    private val searchPanel = SearchPanel(a, search, initial, ::render)
     private val info = a.label("",12,SUB)
     private val count = a.label("",12,SUB,true)
     private val empty = a.label("",14,SUB,center=true).apply {
@@ -89,7 +89,7 @@ private class Inspector(
 
     init {
         val saved = prefs.getStringSet("watch", emptySet()).orEmpty()
-        bank.fields.filter { it.id in saved }.forEach { session.watch += it.id }
+        bank.fields.filter { it.id in saved }.forEach { session.watch.add(it.id) }
         setBackgroundColor(BG)
         addView(game)
         addView(dock)
@@ -135,7 +135,11 @@ private class Inspector(
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        unsubscribe = bank.observe { update() }
+        session.watch.record(session.watch.ids)
+        unsubscribe = bank.observeChanges { ids ->
+            session.watch.record(ids)
+            if (expanded) update()
+        }
         update()
     }
     override fun onDetachedFromWindow() {
@@ -146,6 +150,7 @@ private class Inspector(
     private fun expand(show: Boolean) {
         findFocus()?.hideKeyboard()
         expanded=show
+        if (show) update()
         dock.visibility=if(show) VISIBLE else GONE
         bubble.visibility=if(show) GONE else VISIBLE
         requestLayout()
@@ -158,7 +163,7 @@ private class Inspector(
         val keyboard = if (android.os.Build.VERSION.SDK_INT >= 30) {
             rootWindowInsets?.isVisible(android.view.WindowInsets.Type.ime()) == true
         } else resources.displayMetrics.heightPixels - tall > a.dp(140)
-        val focusEditor = expanded && tab == 3 && keyboard && scripts.hasFocus()
+        val focusEditor = expanded && tab == Tab.SCRIPTS && keyboard && scripts.hasFocus()
         val compact = focusEditor && tall < a.dp(280)
         val chrome = if (compact) GONE else VISIBLE
         if (header.visibility != chrome) { header.visibility = chrome; tabs.visibility = chrome }
@@ -186,31 +191,30 @@ private class Inspector(
 
     private fun render() {
         tabs.removeAllViews()
-        val names = listOf("Search","Watch","History","Scripts")
-        for (i in names.indices) {
-            val active = tab == i
-            val cell = tabs.put(a.line(true),0,MATCH,if (i == 3) 1.12f else 1f)
+        for (item in Tab.entries) {
+            val active = tab == item
+            val cell = tabs.put(a.line(true),0,MATCH,if (item == Tab.SCRIPTS) 1.12f else 1f)
             cell.pressable(if(active) 0x0f67f0bf else 0,0) {
-                if (tab != i) {
+                if (tab != item) {
                     findFocus()?.hideKeyboard()
-                    tab=i; multi=false; selected.clear(); render()
+                    tab=item; multi=false; selected.clear(); render()
                 }
             }
             val content = cell.put(a.line(),MATCH,0,1f)
             content.gravity=Gravity.CENTER
             val ink = if (active) MINT else SUB
-            if (i < 3) content.put(a.icon(listOf("search","star","history")[i],names[i],ink,17),18,22)
+            if (item != Tab.SCRIPTS) content.put(a.icon(item.icon,item.title,ink,17),18,22)
             else content.put(a.label("JS",12,if (active) BG else INK,true,true).apply {
                 background=a.box(if (active) MINT else EDGE,4)
             },22,19)
-            content.put(a.label(names[i],12,ink,true,true),WRAP,MATCH,before=4)
+            content.put(a.label(item.title,12,ink,true,true),WRAP,MATCH,before=4)
             cell.put(View(a).apply { if (active) setBackgroundColor(MINT) },MATCH,2)
         }
         pane.removeAllViews()
-        if (tab == 3) {
+        if (tab == Tab.SCRIPTS) {
             pane.put(scripts,MATCH,MATCH)
         } else {
-            if (tab == 0 && !multi) searchBar()
+            if (tab == Tab.SEARCH && !multi) searchPanel.mount(pane)
             pane.put(controls,MATCH,46)
             pane.put(list, MATCH,0,1f)
             pane.put(empty,MATCH,0,1f)
@@ -221,121 +225,41 @@ private class Inspector(
         update()
     }
 
+    private var lastHistoryEntry: Change? = null
+    private var lastRedo = false
+    private var shownFreezeCount = -1
+
     private fun update() {
-        val n = bank.fields.count { it.state.frozen }
-        info.text = if (n==0) "●  Live" else "❄  $n frozen"
-        info.setTextColor(if(n==0) MINT else COOL)
-        if (tab != 3) {
-            if (tab==2) controlBar()
-            adapter.notifyDataSetChanged()
+        val n = bank.frozenCount
+        if (shownFreezeCount != n) {
+            shownFreezeCount = n
+            info.text = if (n == 0) "●  Live" else "❄  $n frozen"
+            info.setTextColor(if (n == 0) MINT else COOL)
         }
+        if (tab == Tab.SCRIPTS) return
+        if (tab == Tab.HISTORY) {
+            val latest = session.history.firstOrNull()
+            if (lastHistoryEntry === latest && lastRedo == session.canRedo) return
+            lastHistoryEntry = latest
+            lastRedo = session.canRedo
+            controlBar()
+        }
+        adapter.notifyDataSetChanged()
     }
 
     private fun refreshRows() {
         visibleFields = when(tab) {
-            0 -> search.candidates
-            1 -> session.watch.map { bank[it] }
+            Tab.SEARCH -> search.candidates
+            Tab.WATCH -> session.watch.ids.map { bank[it] }
             else -> emptyList()
         }
         empty.text = when(tab) {
-            0 -> "No matches.\nTap Back to restore the previous results."
-            1 -> "Tap the star next to a search result\nto watch its value here."
+            Tab.SEARCH -> "No matches.\nTap Back to restore the previous results."
+            Tab.WATCH -> "Tap the star next to a search result\nto watch its value here."
             else -> "Your edits will appear here."
         }
         controlBar()
         adapter.notifyDataSetChanged()
-    }
-
-    private fun searchBar() {
-        val row=pane.put(a.line(),MATCH,48,top=12)
-        row.pad(14)
-        row.put(a.chip((kind?.name ?: "All")+" ▾") {
-            a.choices("Value type", listOf("All") + Kind.entries.map { it.name }, (kind?.ordinal ?: -1)+1) {
-                kind=Kind.entries.getOrNull(it-1); render()
-            }
-        },65,44)
-        row.put(a.chip(mode.label+" ▾") {
-            val choices = Mode.entries.filter { !it.comparison || search.active }
-            a.choices("Search mode", choices.map {
-                when(it) {
-                    Mode.BASE -> "Snapshot   Save current values"
-                    Mode.HIGHER -> "Increased"
-                    Mode.LOWER -> "Decreased"
-                    Mode.SAME -> "Unchanged"
-                    Mode.CHANGED -> "Changed"
-                    Mode.DELTA -> "Delta   Current minus previous"
-                    Mode.MORE -> "Above   >"
-                    Mode.LESS -> "Below   <"
-                    Mode.BETWEEN -> "Range   Includes both limits"
-                    else -> "Exact   ="
-                }
-            }, choices.indexOf(mode)) {
-                mode=choices[it]; render()
-            }
-        }, 86,44,before=6)
-        val shown = when(mode.inputs) {
-            0 -> if (mode.comparison) "Previous" else "All"
-            2 -> if (upper.isEmpty()) "Range" else "$query–$upper"
-            else -> query.ifBlank { "Value" }
-        }
-        val value = row.put(a.label(shown,16,if (mode.inputs==0 || query.isBlank()) SUB else INK,true,true),0,44,1f,6)
-        value.pad(6)
-        value.setAutoSizeTextTypeUniformWithConfiguration(10,17,1,TypedValue.COMPLEX_UNIT_SP)
-        if (mode.inputs > 0) {
-            value.contentDescription = "Search value $shown"
-            value.pressable(0xff0a101c.toInt(),10,EDGE) { enterValue() }
-        }
-        row.put(a.chip(if (search.active) "Refine" else "Search",MINT,BG) {
-            if ((mode.inputs > 0 && query.isBlank()) || (mode.inputs == 2 && upper.isBlank())) enterValue()
-            else scan()
-        },68,44,before=6)
-    }
-
-    private fun enterValue() = a.sheet("Search value") { d ->
-        note("${kind?.name ?: "All"}   ·   ${mode.label}")
-        val first = put(a.input(query, if (mode.inputs==2) "Minimum" else "Value"),MATCH,50,top=10)
-        val last = if (mode.inputs==2) put(a.input(upper,"Maximum"),MATCH,50,top=8) else first
-        val error=note("",HOT,13).apply { visibility=GONE }
-        fun submit(doScan: Boolean) {
-            try {
-                val q=first.text.toString()
-                val n=decimal(q)
-                if (mode.inputs==2) {
-                    require(n<=decimal(last.text.toString())) { "Check the minimum and maximum." }
-                    upper=last.text.toString()
-                }
-                query=q
-                d.dismiss()
-                if (doScan) scan() else render()
-            } catch (e: IllegalArgumentException) { error.text=e.message; error.visibility=VISIBLE }
-        }
-        val actions=put(a.line(),MATCH,48,top=12)
-        actions.put(a.chip("Set value") { submit(false) },0,46,1f)
-        actions.put(a.chip(if(search.active) "Refine" else "Search",MINT,BG) { submit(true) },0,46,1f,8)
-        first.requestFocus()
-        if (last!=first) first.imeOptions=android.view.inputmethod.EditorInfo.IME_ACTION_NEXT
-        last.setOnEditorActionListener { _,action,_ ->
-            if(action==android.view.inputmethod.EditorInfo.IME_ACTION_DONE) { submit(true); true } else false
-        }
-        d.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE or
-            android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
-    }
-
-    private fun scan() {
-        try {
-            search.scan(mode,kind,query,upper)
-            if (mode == Mode.BASE) mode = Mode.CHANGED
-            render()
-        } catch (e: IllegalArgumentException) { a.notice(e.message ?: "Search failed.") }
-    }
-    private fun goBack(clear: Boolean) {
-        if (clear) search.clear() else search.back()
-        val frame=search.latest
-        mode=frame?.mode ?: Mode.EXACT
-        kind=frame?.type
-        query=frame?.a ?: initial
-        upper=frame?.b ?: ""
-        render()
     }
 
     private fun controlBar() {
@@ -346,7 +270,7 @@ private class Inspector(
             val button = a.label(text,13,color,true,true).apply { pad(7); pressable(action=go) }
             controls.put(button,WRAP,42)
         }
-        if (tab==2) {
+        if (tab == Tab.HISTORY) {
             count.text=a.getString(R.string.karakuri_history, session.history.size)
             fun change(reverse:Boolean) {
                 try { if (reverse) session.undo() else session.redo() }
@@ -367,12 +291,13 @@ private class Inspector(
             }
             action("Done") { multi=false; selected.clear(); render() }
         } else {
-            val title=if(tab==1) "Watchlist" else if(search.active) "Results" else "All values"
+            val title=if(tab == Tab.WATCH) "Watchlist" else if(search.active) "Results" else "All values"
             count.text = a.getString(R.string.karakuri_count, title, visibleFields.size)
-            if (tab==0 && search.active) {
-                action("Back") { goBack(false) }
-                action("Clear") { goBack(true) }
+            if (tab == Tab.SEARCH && search.active) {
+                action("Back") { searchPanel.goBack(false) }
+                action("Clear") { searchPanel.goBack(true) }
             }
+            if (tab == Tab.WATCH) action("Presets", COOL) { presets.open() }
             if (visibleFields.isNotEmpty()) action("Select",MINT) { multi=true; render() }
         }
     }
@@ -383,7 +308,7 @@ private class Inspector(
 
     private fun watch(id: String) {
         if (!session.watch.add(id)) session.watch.remove(id)
-        prefs.edit().putStringSet("watch", session.watch.toSet()).apply()
+        prefs.edit().putStringSet("watch", session.watch.ids.toSet()).apply()
         refreshRows()
     }
 
@@ -393,13 +318,13 @@ private class Inspector(
     }
 
     private inner class Rows : BaseAdapter() {
-        override fun getCount()=if (tab==2) session.history.size else visibleFields.size
-        override fun getItem(position:Int):Any = if(tab==2) session.history[position] else visibleFields[position]
+        override fun getCount()=if (tab == Tab.HISTORY) session.history.size else visibleFields.size
+        override fun getItem(position:Int):Any = if(tab == Tab.HISTORY) session.history[position] else visibleFields[position]
         override fun getItemId(position:Int)=position.toLong()
         override fun getViewTypeCount()=2
-        override fun getItemViewType(position:Int)=if (tab==2) 1 else 0
+        override fun getItemViewType(position:Int)=if (tab == Tab.HISTORY) 1 else 0
         override fun getView(position:Int, convertView:View?, parent:ViewGroup): View {
-            if (tab==2) {
+            if (tab == Tab.HISTORY) {
                 val change=session.history[position]
                 val row=a.line(true).apply { pad(12,12) }
                 row.put(a.label("${date.format(Date(change.time))}    ${change.title}  ·  ${change.new.size}",13,MINT,true))
@@ -409,51 +334,9 @@ private class Inspector(
                 return row
             }
             val field=visibleFields[position]
-            val row=convertView as? FieldRow ?: FieldRow()
-            row.bind(field)
+            val row = convertView as? FieldRow ?: FieldRow(a, session, ::watch, ::toggle, ::edit)
+            row.bind(field, tab == Tab.WATCH, multi, field.id in selected)
             return row
-        }
-    }
-
-    private inner class FieldRow : LinearLayout(a) {
-        val star = put(a.icon("star","Watchlist"),44,52)
-        val names = put(a.line(true).apply { gravity = Gravity.CENTER_VERTICAL },0,62,1.22f)
-        val title = names.put(a.label("",15,INK,true))
-        val id = names.put(a.label("",11,SUB).apply { typeface=Typeface.MONOSPACE },top=4)
-        val numbers = put(a.line(true).apply { gravity=Gravity.CENTER_VERTICAL },0,62,1f,3)
-        val value = numbers.put(a.label("",18,INK,true).apply {
-            gravity=Gravity.END or Gravity.CENTER_VERTICAL
-            typeface=Typeface.MONOSPACE
-            setAutoSizeTextTypeUniformWithConfiguration(10,19,1,TypedValue.COMPLEX_UNIT_SP)
-        },MATCH,25)
-        val delta = numbers.put(a.label("",11,SUB).apply { gravity=Gravity.END })
-        val snow = put(a.icon("snow","Freeze"),44,48,before=5)
-        fun bind(f: Field) {
-            val marked=selected.contains(f.id)
-            val watched=f.id in session.watch
-            star.name=if (multi) (if (marked) "checkOn" else "check") else "star"
-            star.tint=if (multi) (if (marked) MINT else SUB) else if (watched) AMBER else SUB
-            star.contentDescription = f.label + if(multi) ", select" else if(watched) ", unwatch" else ", watch"
-            star.pressable { if (multi) toggle(f.id) else watch(f.id) }
-            star.invalidate()
-            title.text=f.label
-            id.text=a.getString(R.string.karakuri_field, f.kind.name, f.id)
-            value.text=f.state.number.display()
-            value.setTextColor(if(f.state.frozen) COOL else INK)
-            val diff=search.latest?.values?.get(f.id)?.let { f.value - it }
-            delta.visibility=if(diff==null || diff.signum()==0) GONE else VISIBLE
-            if(diff!=null) {
-                delta.text=a.getString(R.string.karakuri_diff, if (diff.signum()>0) "+" else "", diff.stripTrailingZeros().toPlainString())
-                delta.setTextColor(if(diff.signum()>0) MINT else HOT)
-            }
-            snow.visibility=if(multi) INVISIBLE else VISIBLE
-            snow.tint=if(f.state.frozen) COOL else SUB
-            snow.contentDescription = f.label + if(f.state.frozen) ", unfreeze" else ", freeze"
-            snow.pressable(if(f.state.frozen) 0x182aabff else 0) {
-                session.edit(listOf(f.id), freeze=!f.state.frozen)
-            }
-            snow.invalidate()
-            pressable(if(marked) TEAL else 0) { if(multi) toggle(f.id) else edit(listOf(f.id)) }
         }
     }
 }

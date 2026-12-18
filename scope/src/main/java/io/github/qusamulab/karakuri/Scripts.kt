@@ -104,65 +104,22 @@ internal class Scripts(context: Context, private val session: Session) {
         } catch (e: Exception) { fail(e) }
     }
 
-    private fun program(source: String, input: Map<String,State>): String {
-        val list = JSONArray()
-        input.forEach { (id,state) ->
+    private val runtime by lazy {
+        app.assets.open("karakuri/runtime.js").bufferedReader().use { it.readText() }
+    }
+
+    private fun program(source: String, input: Map<String, State>): String {
+        val rows = JSONArray()
+        for ((id, state) in input) {
             val f = session.bank[id]
-            list.put(JSONArray().put(id).put(state.number.toString()).put(state.frozen)
-                .put(f.kind.name).put(f.label).put(f.min.toString()).put(f.max.toString()))
+            val trace = JSONArray()
+            for (sample in session.watch.samples(id)) trace.put(sample.toString())
+            rows.put(JSONArray().put(id).put(state.number.toString()).put(state.frozen)
+                .put(f.kind.name).put(f.label).put(f.min.toString()).put(f.max.toString()).put(trace))
         }
-        return """
-            (() => {
-              "use strict";
-              const table = new Map($list.map(([id,v,f,type,label,min,max]) =>
-                [id,{id,v,f,type,label,min,max}]));
-              const changed = new Set();
-              const item = id => {
-                if (!table.has(id)) throw Error("Unknown ID: " + String(id));
-                return table.get(id);
-              };
-              function get(id) {
-                const r = item(id);
-                const n = Number(r.v);
-                return r.type === "LONG" && !Number.isSafeInteger(n) ? BigInt(r.v) : n;
-              }
-              function set(id,n) {
-                const r = item(id);
-                if (typeof n !== "bigint" && (typeof n !== "number" || !Number.isFinite(n)))
-                  throw Error("Expected a number for " + id);
-                if (r.type === "LONG" && typeof n === "number" && !Number.isSafeInteger(n))
-                  throw Error("Use BigInt for LONG values outside the safe integer range.");
-                r.v = String(n); changed.add(id); return get(id);
-              }
-              function freeze(id, on = true) {
-                if (typeof on !== "boolean") throw Error("Pass true or false to freeze().");
-                item(id).f = on; changed.add(id);
-              }
-              const ids = () => Array.from(table.keys());
-              const game = Object.freeze({
-                ids, get, set, freeze,
-                add: (id, by) => set(id, get(id) + by),
-                find: value => ids().filter(id => get(id) === value),
-                info(id) {
-                  const {label,type,min,max,f} = item(id);
-                  return {id,label,type,min,max,frozen:f,value:get(id)};
-                }
-              });
-              let log = "";
-              const console = Object.freeze({
-                log(...args) {
-                  if(log.length < 4096) log += args.map(v => typeof v === "object"
-                    ? JSON.stringify(v, (_, x) => typeof x === "bigint" ? String(x) : x)
-                    : String(v)).join(" ").slice(0,4096) + "\n";
-                }
-              });
-              const result = (function(game, console) {
-            $source
-              })(game,console);
-              if (result && typeof result.then === "function") throw Error("Use synchronous JavaScript.");
-              return JSON.stringify({log:log.slice(0,4096),edits:Array.from(changed, id =>
-                [id,item(id).v,item(id).f])});
-            })()
-        """.trimIndent()
+        return """$runtime($rows, function(game, console) {
+"use strict";
+$source
+})"""
     }
 }

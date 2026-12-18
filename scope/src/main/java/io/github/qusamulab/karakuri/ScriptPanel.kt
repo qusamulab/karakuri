@@ -153,6 +153,8 @@ game.freeze(id)     // Freeze
 game.freeze(id, false)
 game.find(n)        // Match IDs
 game.info(id)       // Details
+game.watched()      // Watch IDs
+game.history(id)    // Readings
 console.log(value)  // Print""", MINT, 13, 14, true)
             note("Tap a variable to insert its ID at the cursor. Use BigInt for LONG values outside the safe integer range.")
             session.bank.fields.forEach { f ->

@@ -6,9 +6,11 @@ import kotlin.reflect.KProperty
 
 enum class Kind { INT, LONG, FLOAT, DOUBLE }
 
+private val numericPattern = Regex("[+-]?(?:[0-9]+(?:[.][0-9]*)?|[.][0-9]+)(?:[eE][+-]?[0-9]{1,3})?")
+
 internal fun decimal(text: String): BigDecimal {
     val input = text.trim()
-    require(input.length in 1..48 && input.matches(Regex("[+-]?(?:[0-9]+(?:[.][0-9]*)?|[.][0-9]+)(?:[eE][+-]?[0-9]{1,3})?"))) {
+    require(input.length in 1..48 && input.matches(numericPattern)) {
         "Enter a number."
     }
     return BigDecimal(input)
@@ -25,7 +27,17 @@ class ValueBank {
     internal operator fun get(id: String): Field = entries.getValue(id)
     private val observers = mutableSetOf<() -> Unit>()
     private var nesting = 0
-    private var dirty = false
+    private val pending = linkedSetOf<String>()
+    private val changeObservers = mutableSetOf<(Set<String>) -> Unit>()
+    internal var frozenCount: Int = 0
+        private set
+
+    /** One set of affected IDs per completed outer update, even for batch edits. */
+    internal fun observeChanges(observer: (Set<String>) -> Unit): () -> Unit {
+        checkThread()
+        changeObservers += observer
+        return { checkThread(); changeObservers.remove(observer) }
+    }
 
     internal fun checkThread() = check(Thread.currentThread() === owner) { "Use ValueBank on its owner thread" }
 
@@ -41,8 +53,10 @@ class ValueBank {
         nesting++
         try { block() } finally {
             nesting--
-            if (nesting == 0 && dirty) {
-                dirty = false
+            if (nesting == 0 && pending.isNotEmpty()) {
+                val changed = pending.toSet()
+                pending.clear()
+                changeObservers.toList().forEach { it(changed) }
                 observers.toList().forEach { it() }
             }
         }
@@ -50,8 +64,9 @@ class ValueBank {
 
     internal fun put(field: Field, state: State) = update {
         if (state != field.state) {
+            if (field.state.frozen != state.frozen) frozenCount += if (state.frozen) 1 else -1
             field.state = state
-            dirty = true
+            pending += field.id
         }
     }
 
@@ -92,9 +107,11 @@ internal class Field(
 ) {
     var state = State(start)
     val value: BigDecimal get() = state.number.asDecimal()
+    private val lower = min.asDecimal()
+    private val upper = max.asDecimal()
 
     fun checked(raw: BigDecimal): Number {
-        require(raw >= min.asDecimal() && raw <= max.asDecimal()) {
+        require(raw >= lower && raw <= upper) {
             "Enter a value between ${min.display()} and ${max.display()} for $label."
         }
         val number = try {
