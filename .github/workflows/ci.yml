@@ -30,9 +30,8 @@ jobs:
           node --check scope/src/main/assets/karakuri/runtime.js
           node --test tests/*.test.mjs
           npx --yes --package typescript@5.9.3 tsc --noEmit --strict --target ES2020 --lib ES2020 integrations/typescript/karakuri.d.ts
-      - uses: android-actions/setup-android@v3
       - name: Install Android SDK
-        run: sdkmanager 'platforms;android-37.0' 'build-tools;37.0.0'
+        run: "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-37.0' 'build-tools;37.0.0'
       - name: Build, lint and test
         run: |
           ./gradlew --stacktrace :app:assembleDebug :playground:assembleDebug \
