@@ -1,0 +1,15 @@
+pluginManagement {
+    repositories { google(); mavenCentral(); gradlePluginPortal() }
+}
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories {
+        // Optional local copy of Maven artifacts for offline Android Studio workstations.
+        def localMirror = file('.gradle/karakuri-maven')
+        if (localMirror.isDirectory()) maven { url = localMirror.toURI() }
+        google()
+        mavenCentral()
+    }
+}
+rootProject.name = 'karakuri'
+include ':app', ':scope'
