@@ -110,7 +110,8 @@ private class Connection(private val context: Context) : ServiceConnection {
             Section(info.applicationInfo.loadLabel(pm).toString())
             Hint(info.packageName)
             RowStrip {
-                Tag(vm.tx("Open","起動")){vm.safe {context.startActivity(requireNotNull(pm.getLaunchIntentForPackage(info.packageName)))}}
+                Tag(vm.tx("Open","起動")){vm.safe {context.startActivity(requireNotNull(pm.getLaunchIntentForPackage(info.packageName))
+                    .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))}}
                 Tag(vm.tx("Connect","接続"),true){client.connect(ComponentName(info.packageName,info.name))}
                 if(client.linked) Tag(vm.tx("Disconnect","切断")){client.close()}
             }
@@ -129,7 +130,9 @@ private class Connection(private val context: Context) : ServiceConnection {
         var text by remember {mutableStateOf(field.value)}
         var freeze by remember {mutableStateOf(field.frozen)}
         Sheet(field.label,{edit=null}){
-            Entry(text,vm.tx("Value","値"),Modifier.fillMaxWidth()){text=it}
+            if (field.type == "BOOLEAN") RowStrip {
+                for (v in listOf("true", "false")) Tag(v, text == v) { text = v }
+            } else Entry(text,vm.tx("Value","値"),Modifier.fillMaxWidth()){text=it.take(4096)}
             Tag(vm.tx("Freeze","固定"),freeze){freeze=!freeze}
             Tag(vm.tx("Apply","適用"),true){client.send(field,text,freeze);edit=null}
         }
